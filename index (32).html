@@ -1,0 +1,1614 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>מעקב תזונה</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <script src="https://cdn.tailwindcss.com/3.4.1"></script>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone@7.23.10/babel.min.js" crossorigin></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+
+  <style>
+    * { font-family: 'Rubik', 'Noto Sans Hebrew', sans-serif; }
+    html, body, #root { min-height: 100%; }
+    body { margin: 0; }
+    input:focus, select:focus { box-shadow: 0 0 0 2px #DCE6E0; border-color: #3D5A4C; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel" data-presets="react" data-plugins="transform-class-properties">
+    const { useState, useEffect, useMemo, useRef } = React;
+
+    /* ---------------------------------------------------------------------- */
+    /*  Supabase configuration                                                  */
+    /* ---------------------------------------------------------------------- */
+
+    // TODO: fill these in with your Supabase project values
+    // (Settings -> API in the Supabase dashboard)
+    const SUPABASE_URL = "https://zuuwjgfauafuxyvkpwkw.supabase.co";
+    const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inp1dXdqZ2ZhdWFmdXh5dmtwd2t3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODEzMzc0MzEsImV4cCI6MjA5NjkxMzQzMX0.0yc08aiRcaRXwDVOHFZk535oJwD3sNyYsqb8mJ2kuHA";
+
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    // Storage adapter with the same shape the app expects: get/set by key.
+    const storage = {
+      async get(key) {
+        const { data, error } = await sb
+          .from('app_data')
+          .select('value')
+          .eq('key', key)
+          .maybeSingle();
+        if (error || !data) return null;
+        return { key, value: data.value };
+      },
+      async set(key, value) {
+        const { error } = await sb
+          .from('app_data')
+          .upsert({ key, value, updated_at: new Date().toISOString() });
+        if (error) {
+          console.error('Supabase save error:', error);
+          return null;
+        }
+        return { key, value };
+      },
+    };
+
+    /* ---------------------------------------------------------------------- */
+    /*  Inline icon set (replaces lucide-react for a dependency-free build)    */
+    /* ---------------------------------------------------------------------- */
+
+    function Icon({ size = 16, style, children }) {
+      return (
+        <svg
+          width={size}
+          height={size}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          style={style}
+        >
+          {children}
+        </svg>
+      );
+    }
+
+    const HomeIcon = (p) => (
+      <Icon {...p}>
+        <path d="M3 11.5 12 4l9 7.5" />
+        <path d="M5 10.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9.5" />
+      </Icon>
+    );
+
+    const ClipboardList = (p) => (
+      <Icon {...p}>
+        <rect x="5" y="3" width="14" height="18" rx="2" />
+        <path d="M9 3v2h6V3" />
+        <path d="M9 9h6" />
+        <path d="M9 13h6" />
+        <path d="M9 17h3" />
+      </Icon>
+    );
+
+    const BookOpen = (p) => (
+      <Icon {...p}>
+        <path d="M12 6.5v13" />
+        <path d="M3 4.5c1-0.7 3-1 4.5-1 2 0 3.5 0.7 4.5 1.8v13C11 17.2 9.5 16.5 7.5 16.5c-1.5 0-3.5 0.3-4.5 1z" />
+        <path d="M21 4.5c-1-0.7-3-1-4.5-1-2 0-3.5 0.7-4.5 1.8v13c1-1.1 2.5-1.8 4.5-1.8 1.5 0 3.5 0.3 4.5 1z" />
+      </Icon>
+    );
+
+    const UserIcon = (p) => (
+      <Icon {...p}>
+        <circle cx="12" cy="8" r="4" />
+        <path d="M4 21v-1a8 8 0 0 1 16 0v1" />
+      </Icon>
+    );
+
+    const HistoryIcon = (p) => (
+      <Icon {...p}>
+        <path d="M21 12a9 9 0 1 1-3-6.7" />
+        <path d="M21 3v5h-5" />
+        <path d="M12 8v5l3 2" />
+      </Icon>
+    );
+
+    const Plus = (p) => (
+      <Icon {...p}>
+        <path d="M12 5v14" />
+        <path d="M5 12h14" />
+      </Icon>
+    );
+
+    const Trash2 = (p) => (
+      <Icon {...p}>
+        <path d="M4 6h16" />
+        <path d="M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14" />
+        <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+        <path d="M10 11v6" />
+        <path d="M14 11v6" />
+      </Icon>
+    );
+
+    const ChevronRight = (p) => (
+      <Icon {...p}>
+        <path d="M9 6l6 6-6 6" />
+      </Icon>
+    );
+
+    const ChevronLeft = (p) => (
+      <Icon {...p}>
+        <path d="M15 6l-6 6 6 6" />
+      </Icon>
+    );
+
+    const Flame = (p) => (
+      <Icon {...p}>
+        <path d="M8.5 14.5A2.5 2.5 0 0 0 11 17a2.5 2.5 0 0 0 2.5-2.5c0-1.5-1.5-2-1.5-3.5 0-1 .5-2 1.5-3 .5 2 2 3 2 5.5a4.5 4.5 0 0 1-9 0c0-2.5 1.5-4 2-6.5.5 1 .5 2 0 3-.5 1-1 1.5-1 2.5z" />
+      </Icon>
+    );
+
+    const Dumbbell = (p) => (
+      <Icon {...p}>
+        <circle cx="5" cy="12" r="2.5" />
+        <circle cx="19" cy="12" r="2.5" />
+        <path d="M7.5 12h9" />
+        <path d="M5 9.5v5" />
+        <path d="M19 9.5v5" />
+      </Icon>
+    );
+
+    const Footprints = (p) => (
+      <Icon {...p}>
+        <ellipse cx="8" cy="16" rx="2.3" ry="3.3" transform="rotate(-15 8 16)" />
+        <ellipse cx="16" cy="8" rx="2.3" ry="3.3" transform="rotate(15 16 8)" />
+        <circle cx="6" cy="9.5" r="1" fill="currentColor" />
+        <circle cx="18" cy="15.5" r="1" fill="currentColor" />
+      </Icon>
+    );
+
+    const Scale = (p) => (
+      <Icon {...p}>
+        <path d="M12 3v18" />
+        <path d="M5 7h14" />
+        <path d="M5 7l-2 5a3 3 0 0 0 6 0z" />
+        <path d="M19 7l-2 5a3 3 0 0 0 6 0z" />
+        <path d="M8 21h8" />
+      </Icon>
+    );
+
+    const Pencil = (p) => (
+      <Icon {...p}>
+        <path d="M12 20h9" />
+        <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />
+      </Icon>
+    );
+
+    const Check = (p) => (
+      <Icon {...p}>
+        <path d="M5 13l4 4L19 7" />
+      </Icon>
+    );
+
+    const X = (p) => (
+      <Icon {...p}>
+        <path d="M6 6l12 12" />
+        <path d="M18 6L6 18" />
+      </Icon>
+    );
+
+    const Target = (p) => (
+      <Icon {...p}>
+        <circle cx="12" cy="12" r="9" />
+        <circle cx="12" cy="12" r="5" />
+        <circle cx="12" cy="12" r="1" fill="currentColor" />
+      </Icon>
+    );
+
+    const Calculator = (p) => (
+      <Icon {...p}>
+        <rect x="4" y="2" width="16" height="20" rx="2" />
+        <rect x="7" y="5" width="10" height="3" rx="0.5" />
+        <circle cx="8" cy="12.5" r="0.8" fill="currentColor" />
+        <circle cx="12" cy="12.5" r="0.8" fill="currentColor" />
+        <circle cx="16" cy="12.5" r="0.8" fill="currentColor" />
+        <circle cx="8" cy="16.5" r="0.8" fill="currentColor" />
+        <circle cx="12" cy="16.5" r="0.8" fill="currentColor" />
+        <circle cx="16" cy="16.5" r="0.8" fill="currentColor" />
+      </Icon>
+    );
+
+    /* ---------------------------------------------------------------------- */
+    /*  Constants & helpers                                                     */
+    /* ---------------------------------------------------------------------- */
+
+    const STORAGE_KEY = 'nutrition-tracker-data';
+
+    const DEFAULT_FOODS = [
+      { id: 'f1', name: 'חזה עוף מבושל', calories: 165, protein: 31 },
+      { id: 'f2', name: 'אורז לבן מבושל', calories: 130, protein: 2.7 },
+      { id: 'f3', name: 'ביצה', calories: 155, protein: 13 },
+      { id: 'f4', name: 'שיבולת שועל', calories: 389, protein: 16.9 },
+      { id: 'f5', name: 'בננה', calories: 89, protein: 1.1 },
+      { id: 'f6', name: "קוטג' 5%", calories: 98, protein: 11 },
+    ];
+
+    const HE_WEEKDAYS = [
+      'יום ראשון',
+      'יום שני',
+      'יום שלישי',
+      'יום רביעי',
+      'יום חמישי',
+      'יום שישי',
+      'שבת',
+    ];
+
+    const HE_MONTHS = [
+      'ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני',
+      'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר',
+    ];
+
+    function pad2(n) {
+      return String(n).padStart(2, '0');
+    }
+
+    function dateToStr(d) {
+      return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    }
+
+    function todayStr() {
+      return dateToStr(new Date());
+    }
+
+    function addDays(dateStr, delta) {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const dt = new Date(y, m - 1, d);
+      dt.setDate(dt.getDate() + delta);
+      return dateToStr(dt);
+    }
+
+    function formatHebrewDate(dateStr) {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const dt = new Date(y, m - 1, d);
+      return `${HE_WEEKDAYS[dt.getDay()]}, ${d} ב${HE_MONTHS[m - 1]}`;
+    }
+
+    function isToday(dateStr) {
+      return dateStr === todayStr();
+    }
+
+    function calcBMI(weightKg, heightCm) {
+      if (!weightKg || !heightCm) return null;
+      const h = heightCm / 100;
+      return weightKg / (h * h);
+    }
+
+    function bmiInfo(bmi) {
+      if (bmi === null) return { label: '—', color: 'var(--muted)' };
+      if (bmi < 18.5) return { label: 'תת-משקל', color: 'var(--accent2)' };
+      if (bmi < 25) return { label: 'תקין', color: 'var(--primary)' };
+      if (bmi < 30) return { label: 'עודף משקל', color: 'var(--accent)' };
+      return { label: 'שמנות', color: 'var(--danger)' };
+    }
+
+    function round1(n) {
+      return Math.round(n * 10) / 10;
+    }
+
+    function uid() {
+      return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    }
+
+    // Returns the 7 dates of the current calendar week, Sunday through Saturday.
+    function currentWeekDays() {
+      const today = todayStr();
+      const [y, m, d] = today.split('-').map(Number);
+      const dt = new Date(y, m - 1, d);
+      const dayOfWeek = dt.getDay(); // 0 = Sunday ... 6 = Saturday
+      const sunday = addDays(today, -dayOfWeek);
+      const days = [];
+      for (let i = 0; i < 7; i++) {
+        days.push(addDays(sunday, i));
+      }
+      return days;
+    }
+
+    function dailyTotals(log) {
+      if (!log) return { calories: 0, protein: 0 };
+      const meals = log.meals || [];
+      return meals.reduce(
+        (acc, m) => ({
+          calories: acc.calories + (Number(m.calories) || 0),
+          protein: acc.protein + (Number(m.protein) || 0),
+        }),
+        { calories: 0, protein: 0 }
+      );
+    }
+
+    function computeMealTotals(items) {
+      return items.reduce(
+        (acc, it) => ({
+          calories: acc.calories + (Number(it.calories) || 0),
+          protein: acc.protein + (Number(it.protein) || 0),
+        }),
+        { calories: 0, protein: 0 }
+      );
+    }
+
+    // Converts logs saved by an earlier version of the app (where each meal was
+    // a single food item) into the current format (each meal holds an items array).
+    function migrateLogs(logs) {
+      if (!logs) return {};
+      const result = {};
+      Object.keys(logs).forEach((date) => {
+        const log = logs[date] || {};
+        const meals = (log.meals || []).map((m) => {
+          if (Array.isArray(m.items)) return m;
+          const item = {
+            id: m.id || uid(),
+            foodId: m.foodId,
+            name: m.name,
+            grams: m.grams,
+            calories: m.calories,
+            protein: m.protein,
+          };
+          return {
+            id: uid(),
+            items: [item],
+            calories: Number(m.calories) || 0,
+            protein: Number(m.protein) || 0,
+          };
+        });
+        result[date] = { ...log, meals };
+      });
+      return result;
+    }
+
+    const COLORS = {
+      bg: '#F1F4EE',
+      surface: '#FFFFFF',
+      primary: '#3D5A4C',
+      primarySoft: '#DCE6E0',
+      accent: '#E0855E',
+      accentSoft: '#FBE3D6',
+      accent2: '#D9B468',
+      accent2Soft: '#F6EBD2',
+      text: '#2C2A26',
+      muted: '#8E8A7E',
+      border: '#E1E4DA',
+      danger: '#C1604A',
+    };
+
+    /* ---------------------------------------------------------------------- */
+    /*  Small UI building blocks                                                */
+    /* ---------------------------------------------------------------------- */
+
+    function Card({ children, className = '' }) {
+      return (
+        <div
+          className={`rounded-2xl p-4 ${className}`}
+          style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}
+        >
+          {children}
+        </div>
+      );
+    }
+
+    function SectionTitle({ children, icon: IconComp }) {
+      return (
+        <div className="flex items-center gap-2 mb-3 px-1">
+          {IconComp && <IconComp size={16} style={{ color: 'var(--primary)' }} />}
+          <h2 className="text-sm font-semibold tracking-wide" style={{ color: 'var(--primary)' }}>
+            {children}
+          </h2>
+        </div>
+      );
+    }
+
+    function StatBox({ icon: IconComp, label, value, unit, tint }) {
+      return (
+        <div
+          className="flex-1 rounded-xl px-3 py-3 flex flex-col gap-1"
+          style={{ background: tint || 'var(--bg)' }}
+        >
+          <div className="flex items-center gap-1.5" style={{ color: 'var(--muted)' }}>
+            <IconComp size={14} />
+            <span className="text-xs font-medium">{label}</span>
+          </div>
+          <div className="flex items-baseline gap-1">
+            <span className="text-xl font-bold" style={{ color: 'var(--text)' }}>
+              {value}
+            </span>
+            {unit && (
+              <span className="text-xs font-medium" style={{ color: 'var(--muted)' }}>
+                {unit}
+              </span>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    function ProgressRow({ label, value, target, unit, color }) {
+      const pct = target ? value / target : 0;
+      return (
+        <div className="px-1">
+          <div className="flex justify-between items-baseline mb-1.5">
+            <span className="text-xs font-medium" style={{ color: 'var(--muted)' }}>
+              {label}
+            </span>
+            <span className="text-xs font-semibold" style={{ color: 'var(--text)' }}>
+              {value.toLocaleString()} {unit ? `/ ${target ? target.toLocaleString() + ' ' + unit : '—'}` : `/ ${target ? target.toLocaleString() : '—'}`}
+            </span>
+          </div>
+          <ProgressBar pct={pct} color={color} />
+        </div>
+      );
+    }
+
+    function ProgressBar({ pct, color }) {
+      const clamped = Math.max(0, Math.min(1, pct || 0));
+      return (
+        <div className="w-full h-2 rounded-full overflow-hidden" style={{ background: 'var(--border)' }}>
+          <div
+            className="h-full rounded-full transition-all duration-500"
+            style={{ width: `${clamped * 100}%`, background: color }}
+          />
+        </div>
+      );
+    }
+
+    function Field({ label, children, hint }) {
+      return (
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium" style={{ color: 'var(--muted)' }}>
+            {label}
+          </span>
+          {children}
+          {hint && (
+            <span className="text-[11px]" style={{ color: 'var(--muted)' }}>
+              {hint}
+            </span>
+          )}
+        </label>
+      );
+    }
+
+    const inputClass =
+      'w-full rounded-xl px-3 py-2 text-sm outline-none transition-colors border focus:ring-2';
+
+    function inputStyle() {
+      return {
+        background: 'var(--bg)',
+        borderColor: 'var(--border)',
+        color: 'var(--text)',
+      };
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /*  Plate ring signature visual                                              */
+    /* ---------------------------------------------------------------------- */
+
+    function PlateRing({ proteinPct, stepsPct, weightLabel, bmi }) {
+      const size = 220;
+      const center = size / 2;
+      const rOuter = 92;
+      const rInner = 70;
+      const stroke = 14;
+      const circOuter = 2 * Math.PI * rOuter;
+      const circInner = 2 * Math.PI * rInner;
+      const offOuter = circOuter * (1 - Math.max(0, Math.min(1, proteinPct)));
+      const offInner = circInner * (1 - Math.max(0, Math.min(1, stepsPct)));
+      const info = bmiInfo(bmi);
+
+      return (
+        <div className="relative flex items-center justify-center" style={{ width: size, height: size }}>
+          <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+            <circle cx={center} cy={center} r={rOuter} fill="none" stroke="var(--border)" strokeWidth={stroke} />
+            <circle cx={center} cy={center} r={rInner} fill="none" stroke="var(--border)" strokeWidth={stroke} />
+            <circle
+              cx={center}
+              cy={center}
+              r={rOuter}
+              fill="none"
+              stroke="var(--primary)"
+              strokeWidth={stroke}
+              strokeLinecap="round"
+              strokeDasharray={circOuter}
+              strokeDashoffset={offOuter}
+              transform={`rotate(-90 ${center} ${center})`}
+              style={{ transition: 'stroke-dashoffset 0.6s ease' }}
+            />
+            <circle
+              cx={center}
+              cy={center}
+              r={rInner}
+              fill="none"
+              stroke="var(--accent2)"
+              strokeWidth={stroke}
+              strokeLinecap="round"
+              strokeDasharray={circInner}
+              strokeDashoffset={offInner}
+              transform={`rotate(-90 ${center} ${center})`}
+              style={{ transition: 'stroke-dashoffset 0.6s ease' }}
+            />
+          </svg>
+          <div className="absolute flex flex-col items-center">
+            <span className="text-3xl font-extrabold" style={{ color: 'var(--text)' }}>
+              {weightLabel}
+            </span>
+            <span className="text-xs font-medium" style={{ color: 'var(--muted)' }}>
+              ק"ג להיום
+            </span>
+            <div
+              className="mt-2 px-2.5 py-1 rounded-full text-xs font-semibold"
+              style={{ background: 'var(--bg)', color: info.color }}
+            >
+              BMI {bmi !== null ? round1(bmi) : '—'} · {info.label}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /*  Home tab                                                                 */
+    /* ---------------------------------------------------------------------- */
+
+    function HomeTab({ profile, logs, goToProfile }) {
+      const today = todayStr();
+      const todayLog = logs[today];
+      const totals = dailyTotals(todayLog);
+      const todayWeight = todayLog?.weight ? Number(todayLog.weight) : null;
+      const todaySteps = todayLog?.steps ? Number(todayLog.steps) : 0;
+      const weightForBmi = todayWeight ?? (Number(profile?.currentWeight) || null);
+      const bmi = calcBMI(weightForBmi, profile?.height);
+
+      const proteinTarget = Number(profile?.targetProtein) || 0;
+      const caloriesTarget = Number(profile?.targetCalories) || 0;
+      const stepsTarget = Number(profile?.targetSteps) || 0;
+      const proteinPct = proteinTarget ? totals.protein / proteinTarget : 0;
+      const stepsPct = stepsTarget ? todaySteps / stepsTarget : 0;
+
+      const week = currentWeekDays();
+      const weekData = week.map((d) => ({ date: d, log: logs[d] }));
+
+      const weightEntries = weekData.filter((d) => d.log?.weight);
+      const avgWeight = weightEntries.length
+        ? weightEntries.reduce((s, d) => s + Number(d.log.weight), 0) / weightEntries.length
+        : null;
+
+      const weekTotals = weekData.reduce(
+        (acc, d) => {
+          const t = dailyTotals(d.log);
+          return {
+            calories: acc.calories + t.calories,
+            protein: acc.protein + t.protein,
+            steps: acc.steps + (Number(d.log?.steps) || 0),
+          };
+        },
+        { calories: 0, protein: 0, steps: 0 }
+      );
+
+      const avgCalories = weekTotals.calories / 7;
+      const avgProtein = weekTotals.protein / 7;
+
+      const weeklyCalorieTarget = caloriesTarget * 7;
+      const weeklyProteinTarget = proteinTarget * 7;
+      const weeklyStepsTarget = stepsTarget * 7;
+
+      const targetWeight = Number(profile?.targetWeight) || null;
+      const currentWeight = todayWeight ?? (weightEntries.length ? Number(weightEntries[weightEntries.length - 1].log.weight) : (Number(profile?.currentWeight) || null));
+      let weightDiffLabel = null;
+      if (currentWeight !== null && targetWeight) {
+        const diff = round1(currentWeight - targetWeight);
+        if (Math.abs(diff) < 0.1) weightDiffLabel = 'הגעת ליעד המשקל! 🎉';
+        else if (diff > 0) weightDiffLabel = `${diff} ק"ג להוריד עד היעד`;
+        else weightDiffLabel = `${Math.abs(diff)} ק"ג להעלות עד היעד`;
+      }
+
+      if (!profile) {
+        return (
+          <Card className="text-center flex flex-col items-center gap-3 py-8">
+            <Target size={28} style={{ color: 'var(--primary)' }} />
+            <p className="text-sm" style={{ color: 'var(--text)' }}>
+              לפני שמתחילים, כדאי למלא כמה פרטים אישיים — גובה, משקל נוכחי, משקל יעד ויעדי תזונה יומיים.
+            </p>
+            <button
+              onClick={goToProfile}
+              className="mt-1 px-4 py-2 rounded-xl text-sm font-semibold"
+              style={{ background: 'var(--primary)', color: 'var(--surface)' }}
+            >
+              מעבר להגדרות פרופיל
+            </button>
+          </Card>
+        );
+      }
+
+      return (
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col items-center pt-2">
+            <PlateRing proteinPct={proteinPct} stepsPct={stepsPct} weightLabel={todayWeight ?? '–'} bmi={bmi} />
+            <div className="flex items-center gap-4 mt-1 text-xs font-medium">
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full" style={{ background: 'var(--primary)' }} />
+                <span style={{ color: 'var(--muted)' }}>
+                  חלבון {round1(totals.protein)} / {proteinTarget || '—'} גרם
+                </span>
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full" style={{ background: 'var(--accent2)' }} />
+                <span style={{ color: 'var(--muted)' }}>
+                  צעדים {todaySteps.toLocaleString()} / {stepsTarget ? stepsTarget.toLocaleString() : '—'}
+                </span>
+              </span>
+            </div>
+          </div>
+
+          <Card>
+            <SectionTitle icon={Flame}>סיכום היום</SectionTitle>
+            <div className="flex gap-2 mb-3">
+              <StatBox icon={Flame} label="קלוריות" value={Math.round(totals.calories)} unit="קק״ל" tint="var(--accentSoft)" />
+              <StatBox icon={Dumbbell} label="חלבון" value={round1(totals.protein)} unit="גרם" tint="var(--primarySoft)" />
+              <StatBox icon={Footprints} label="צעדים" value={todaySteps.toLocaleString()} tint="var(--accent2Soft)" />
+            </div>
+            <div className="flex flex-col gap-2.5">
+              <ProgressRow label="קלוריות מול יעד יומי" value={Math.round(totals.calories)} target={caloriesTarget} unit="קק״ל" color="var(--accent)" />
+              <ProgressRow label="חלבון מול יעד יומי" value={round1(totals.protein)} target={proteinTarget} unit="גרם" color="var(--primary)" />
+            </div>
+            {weightDiffLabel && (
+              <p className="mt-3 text-xs text-center font-medium" style={{ color: 'var(--muted)' }}>
+                {weightDiffLabel}
+              </p>
+            )}
+          </Card>
+
+          <Card>
+            <SectionTitle icon={ClipboardList}>השבוע (יום א' - שבת)</SectionTitle>
+            <div className="flex gap-2 mb-3">
+              <StatBox icon={Scale} label="משקל ממוצע" value={avgWeight !== null ? round1(avgWeight) : '–'} unit="ק״ג" />
+              <StatBox icon={Flame} label="קלוריות ממוצע ליום" value={avgCalories ? Math.round(avgCalories) : '–'} unit="קק״ל" />
+              <StatBox icon={Dumbbell} label="חלבון ממוצע ליום" value={avgProtein ? round1(avgProtein) : '–'} unit="גרם" />
+            </div>
+            <div className="flex flex-col gap-2.5">
+              <ProgressRow label="קלוריות שבועי מול יעד" value={Math.round(weekTotals.calories)} target={weeklyCalorieTarget} unit="קק״ל" color="var(--accent)" />
+              <ProgressRow label="חלבון שבועי מול יעד" value={round1(weekTotals.protein)} target={weeklyProteinTarget} unit="גרם" color="var(--primary)" />
+              <ProgressRow label="צעדים שבועי מול יעד" value={weekTotals.steps} target={weeklyStepsTarget} color="var(--accent2)" />
+            </div>
+          </Card>
+        </div>
+      );
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /*  Daily log tab                                                            */
+    /* ---------------------------------------------------------------------- */
+
+    function LogTab({ logs, setLogs, foods, date, setDate }) {
+      const log = logs[date] || { weight: '', steps: '', meals: [] };
+      const totals = dailyTotals(log);
+
+      const emptyRow = () => ({ rowId: uid(), foodId: foods[0]?.id || '', grams: '' });
+      const [mealRows, setMealRows] = useState([emptyRow()]);
+      const [editingMealId, setEditingMealId] = useState(null);
+      const [savedFeedback, setSavedFeedback] = useState(false);
+
+      useEffect(() => {
+        setMealRows((rows) =>
+          rows.map((r) => (r.foodId && foods.some((f) => f.id === r.foodId) ? r : { ...r, foodId: foods[0]?.id || '' }))
+        );
+      }, [foods]);
+
+      function updateLog(patch) {
+        setLogs((prev) => ({
+          ...prev,
+          [date]: { ...(prev[date] || { weight: '', steps: '', meals: [] }), ...patch },
+        }));
+      }
+
+      function confirmSaved() {
+        setSavedFeedback(true);
+        setTimeout(() => setSavedFeedback(false), 1500);
+      }
+
+      function addMealRow() {
+        setMealRows((rows) => [...rows, emptyRow()]);
+      }
+
+      function removeMealRow(rowId) {
+        setMealRows((rows) => (rows.length > 1 ? rows.filter((r) => r.rowId !== rowId) : rows));
+      }
+
+      function updateMealRow(rowId, patch) {
+        setMealRows((rows) => rows.map((r) => (r.rowId === rowId ? { ...r, ...patch } : r)));
+      }
+
+      function saveMeal() {
+        const items = mealRows
+          .filter((r) => r.foodId && Number(r.grams) > 0)
+          .map((r) => {
+            const food = foods.find((f) => f.id === r.foodId);
+            const g = Number(r.grams);
+            return {
+              id: uid(),
+              foodId: food.id,
+              name: food.name,
+              grams: g,
+              calories: round1((food.calories / 100) * g),
+              protein: round1((food.protein / 100) * g),
+            };
+          });
+        if (items.length === 0) return;
+        const mealTotals = computeMealTotals(items);
+        const meal = {
+          id: editingMealId || uid(),
+          items,
+          calories: round1(mealTotals.calories),
+          protein: round1(mealTotals.protein),
+        };
+        if (editingMealId) {
+          updateLog({ meals: (log.meals || []).map((m) => (m.id === editingMealId ? meal : m)) });
+          setEditingMealId(null);
+        } else {
+          updateLog({ meals: [...(log.meals || []), meal] });
+        }
+        setMealRows([emptyRow()]);
+      }
+
+      function startEditMeal(meal) {
+        setEditingMealId(meal.id);
+        setMealRows(
+          (meal.items || []).map((it) => ({
+            rowId: uid(),
+            foodId: foods.some((f) => f.id === it.foodId) ? it.foodId : foods[0]?.id || '',
+            grams: String(it.grams),
+          }))
+        );
+      }
+
+      function cancelEditMeal() {
+        setEditingMealId(null);
+        setMealRows([emptyRow()]);
+      }
+
+      function removeMeal(mealId) {
+        updateLog({ meals: (log.meals || []).filter((m) => m.id !== mealId) });
+        if (editingMealId === mealId) cancelEditMeal();
+      }
+
+      return (
+        <div className="flex flex-col gap-4">
+          <Card>
+            <div className="flex items-center justify-between mb-3">
+              <button
+                onClick={() => setDate(addDays(date, -1))}
+                className="p-2 rounded-lg"
+                style={{ background: 'var(--bg)' }}
+                aria-label="יום קודם"
+              >
+                <ChevronRight size={18} style={{ color: 'var(--primary)' }} />
+              </button>
+              <div className="text-center">
+                <div className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
+                  {formatHebrewDate(date)}
+                </div>
+                {isToday(date) && (
+                  <div className="text-xs font-medium" style={{ color: 'var(--accent)' }}>
+                    היום
+                  </div>
+                )}
+              </div>
+              <button
+                onClick={() => setDate(addDays(date, 1))}
+                className="p-2 rounded-lg"
+                style={{ background: 'var(--bg)' }}
+                aria-label="יום הבא"
+              >
+                <ChevronLeft size={18} style={{ color: 'var(--primary)' }} />
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <Field label="משקל (ק״ג)">
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.1"
+                  className={inputClass}
+                  style={inputStyle()}
+                  value={log.weight}
+                  onChange={(e) => updateLog({ weight: e.target.value })}
+                  placeholder="לדוגמה 65.4"
+                />
+              </Field>
+              <Field label="צעדים">
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  step="1"
+                  max="9999"
+                  className={inputClass}
+                  style={inputStyle()}
+                  value={log.steps}
+                  onChange={(e) => updateLog({ steps: e.target.value })}
+                  placeholder="לדוגמה 8000"
+                />
+              </Field>
+            </div>
+            <button
+              onClick={confirmSaved}
+              className="mt-2 w-full rounded-xl py-2 text-sm font-semibold flex items-center justify-center gap-1.5"
+              style={{ background: savedFeedback ? 'var(--primarySoft)' : 'var(--bg)', color: 'var(--primary)' }}
+            >
+              <Check size={16} /> {savedFeedback ? 'נשמר ✓' : 'שמירת משקל וצעדים'}
+            </button>
+            <p className="text-[11px] mt-1.5 text-center" style={{ color: 'var(--muted)' }}>
+              הערכים נשמרים אוטומטית תוך כדי הקלדה — אפשר לעדכן אותם בכל שעה ביום, והנתון האחרון שהוזן הוא שיישמר ליום הזה.
+            </p>
+          </Card>
+
+          <Card>
+            <SectionTitle icon={editingMealId ? Pencil : Plus}>{editingMealId ? 'עריכת ארוחה' : 'הוספת ארוחה'}</SectionTitle>
+            {foods.length === 0 ? (
+              <p className="text-sm" style={{ color: 'var(--muted)' }}>
+                אין עדיין מאכלים במאגר. עברי לעמוד "מאגר מאכלים" והוסיפי מאכלים כדי שיהיה אפשר לתעד ארוחות.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <p className="text-xs mb-1" style={{ color: 'var(--muted)' }}>
+                  {editingMealId
+                    ? 'עדכני את פירוט הארוחה ולחצי על "שמירת השינויים".'
+                    : 'אפשר להוסיף כמה מאכלים לארוחה אחת ולשמור את כולם בבת אחת.'}
+                </p>
+                {mealRows.map((row) => (
+                  <div key={row.rowId} className="flex gap-2">
+                    <select
+                      className={inputClass + ' flex-[2]'}
+                      style={inputStyle()}
+                      value={row.foodId}
+                      onChange={(e) => updateMealRow(row.rowId, { foodId: e.target.value })}
+                    >
+                      {foods.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.name}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      max="9999"
+                      className={inputClass}
+                      style={{ ...inputStyle(), flex: '0 0 5.5rem' }}
+                      placeholder="גרם"
+                      value={row.grams}
+                      onChange={(e) => updateMealRow(row.rowId, { grams: e.target.value })}
+                    />
+                    <button
+                      onClick={() => removeMealRow(row.rowId)}
+                      className="px-2 rounded-xl flex items-center justify-center"
+                      style={{ background: 'var(--bg)' }}
+                      aria-label="הסרת שורה"
+                    >
+                      <X size={16} style={{ color: 'var(--muted)' }} />
+                    </button>
+                  </div>
+                ))}
+                <button
+                  onClick={addMealRow}
+                  className="rounded-xl py-2 text-sm font-semibold flex items-center justify-center gap-1.5"
+                  style={{ background: 'var(--bg)', color: 'var(--primary)' }}
+                >
+                  <Plus size={16} /> מאכל נוסף לארוחה
+                </button>
+                <div className="flex gap-2">
+                  {editingMealId && (
+                    <button
+                      onClick={cancelEditMeal}
+                      className="flex-1 rounded-xl py-2 text-sm font-semibold flex items-center justify-center gap-1.5"
+                      style={{ background: 'var(--bg)', color: 'var(--muted)' }}
+                    >
+                      <X size={16} /> ביטול
+                    </button>
+                  )}
+                  <button
+                    onClick={saveMeal}
+                    className="flex-1 rounded-xl py-2 text-sm font-semibold flex items-center justify-center gap-1.5"
+                    style={{ background: 'var(--primary)', color: 'var(--surface)' }}
+                  >
+                    <Check size={16} /> {editingMealId ? 'שמירת השינויים' : 'שמירת הארוחה'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </Card>
+
+          <Card>
+            <SectionTitle icon={ClipboardList}>ארוחות היום</SectionTitle>
+            {(log.meals || []).length === 0 ? (
+              <p className="text-sm" style={{ color: 'var(--muted)' }}>
+                עדיין לא נוספו ארוחות ליום הזה.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {(log.meals || []).map((m, idx) => (
+                  <div key={m.id} className="rounded-xl px-3 py-2" style={{ background: 'var(--bg)' }}>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs font-semibold" style={{ color: 'var(--primary)' }}>
+                        ארוחה {idx + 1}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button onClick={() => startEditMeal(m)} aria-label="עריכת ארוחה">
+                          <Pencil size={15} style={{ color: 'var(--primary)' }} />
+                        </button>
+                        <button onClick={() => removeMeal(m.id)} aria-label="הסרת ארוחה">
+                          <Trash2 size={16} style={{ color: 'var(--danger)' }} />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex flex-col gap-0.5">
+                      {(m.items || []).map((it) => (
+                        <div key={it.id} className="flex justify-between text-xs" style={{ color: 'var(--text)' }}>
+                          <span>{it.name} · {it.grams} גרם</span>
+                          <span style={{ color: 'var(--muted)' }}>{it.calories} קק״ל · {it.protein} ג׳ חלבון</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex justify-between pt-1.5 mt-1.5 border-t text-xs font-semibold" style={{ borderColor: 'var(--border)', color: 'var(--text)' }}>
+                      <span>סה״כ לארוחה</span>
+                      <span>{m.calories} קק״ל · {m.protein} ג׳ חלבון</span>
+                    </div>
+                  </div>
+                ))}
+                <div className="flex justify-between pt-2 mt-1 border-t" style={{ borderColor: 'var(--border)' }}>
+                  <span className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
+                    סה״כ ליום
+                  </span>
+                  <span className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
+                    {round1(totals.calories)} קק״ל · {round1(totals.protein)} גרם חלבון
+                  </span>
+                </div>
+              </div>
+            )}
+          </Card>
+        </div>
+      );
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /*  History tab                                                              */
+    /* ---------------------------------------------------------------------- */
+
+    function HistoryTab({ logs, onEditDate }) {
+      const dates = useMemo(() => {
+        return Object.keys(logs)
+          .filter((d) => {
+            const log = logs[d];
+            return log && (log.weight || log.steps || (log.meals && log.meals.length > 0));
+          })
+          .sort((a, b) => (a < b ? 1 : -1));
+      }, [logs]);
+
+      return (
+        <div className="flex flex-col gap-4">
+          <Card>
+            <SectionTitle icon={HistoryIcon}>תיעוד היסטורי</SectionTitle>
+            {dates.length === 0 ? (
+              <p className="text-sm" style={{ color: 'var(--muted)' }}>
+                עדיין אין ימים מתועדים. תיעוד יומי יופיע כאן ברשימה, עם אפשרות לעריכה ותיקון בכל זמן.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {dates.map((d) => {
+                  const log = logs[d];
+                  const totals = dailyTotals(log);
+                  return (
+                    <div
+                      key={d}
+                      className="rounded-xl px-3 py-2 flex items-center justify-between"
+                      style={{ background: 'var(--bg)' }}
+                    >
+                      <div>
+                        <div className="text-sm font-medium" style={{ color: 'var(--text)' }}>
+                          {formatHebrewDate(d)} {isToday(d) && <span style={{ color: 'var(--accent)' }}>· היום</span>}
+                        </div>
+                        <div className="text-xs mt-0.5" style={{ color: 'var(--muted)' }}>
+                          {log.weight ? `${log.weight} ק״ג` : 'אין משקל'} ·{' '}
+                          {log.steps ? `${Number(log.steps).toLocaleString()} צעדים` : 'אין צעדים'} ·{' '}
+                          {round1(totals.calories)} קק״ל · {round1(totals.protein)} ג׳ חלבון
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => onEditDate(d)}
+                        className="p-2 rounded-lg flex items-center justify-center"
+                        style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}
+                        aria-label="עריכת היום"
+                      >
+                        <Pencil size={15} style={{ color: 'var(--primary)' }} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+        </div>
+      );
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /*  Food database tab                                                        */
+    /* ---------------------------------------------------------------------- */
+
+    function DatabaseTab({ foods, setFoods }) {
+      const [name, setName] = useState('');
+      const [cal, setCal] = useState('');
+      const [prot, setProt] = useState('');
+      const [editingId, setEditingId] = useState(null);
+      const [editDraft, setEditDraft] = useState({});
+
+      const [calcFoodId, setCalcFoodId] = useState(foods[0]?.id || '');
+      const [calcMode, setCalcMode] = useState('calories');
+      const [calcValue, setCalcValue] = useState('');
+
+      useEffect(() => {
+        if (!calcFoodId && foods.length) setCalcFoodId(foods[0].id);
+      }, [foods, calcFoodId]);
+
+      function addFood() {
+        const n = name.trim();
+        const c = Number(cal);
+        const p = Number(prot);
+        if (!n || isNaN(c) || isNaN(p)) return;
+        setFoods((prev) => [...prev, { id: uid(), name: n, calories: c, protein: p }]);
+        setName('');
+        setCal('');
+        setProt('');
+      }
+
+      function removeFood(id) {
+        setFoods((prev) => prev.filter((f) => f.id !== id));
+      }
+
+      function startEdit(food) {
+        setEditingId(food.id);
+        setEditDraft({ name: food.name, calories: food.calories, protein: food.protein });
+      }
+
+      function saveEdit() {
+        setFoods((prev) =>
+          prev.map((f) =>
+            f.id === editingId
+              ? { ...f, name: editDraft.name, calories: Number(editDraft.calories), protein: Number(editDraft.protein) }
+              : f
+          )
+        );
+        setEditingId(null);
+      }
+
+      const sorted = useMemo(() => [...foods].sort((a, b) => a.name.localeCompare(b.name, 'he')), [foods]);
+
+      const calcFood = foods.find((f) => f.id === calcFoodId);
+      const perVal = calcFood ? (calcMode === 'calories' ? calcFood.calories : calcFood.protein) : 0;
+      const otherPerVal = calcFood ? (calcMode === 'calories' ? calcFood.protein : calcFood.calories) : 0;
+      const calcResult = calcFood && perVal > 0 && Number(calcValue) > 0 ? round1((Number(calcValue) * 100) / perVal) : null;
+      const otherResult = calcResult !== null ? round1((otherPerVal / 100) * calcResult) : null;
+
+      return (
+        <div className="flex flex-col gap-4">
+          <Card>
+            <SectionTitle icon={Calculator}>מחשבון כמויות הפוך</SectionTitle>
+            <p className="text-xs mb-2" style={{ color: 'var(--muted)' }}>
+              בחרי מאכל וכמה קלוריות (או חלבון) תרצי לאכול ממנו — והמערכת תחשב כמה גרם זה.
+            </p>
+            {foods.length === 0 ? (
+              <p className="text-sm" style={{ color: 'var(--muted)' }}>
+                הוסיפי מאכלים למאגר כדי להשתמש במחשבון.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <select
+                  className={inputClass}
+                  style={inputStyle()}
+                  value={calcFoodId}
+                  onChange={(e) => setCalcFoodId(e.target.value)}
+                >
+                  {foods.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+                <div className="flex gap-2">
+                  <div className="flex rounded-xl overflow-hidden border flex-shrink-0" style={{ borderColor: 'var(--border)' }}>
+                    <button
+                      onClick={() => setCalcMode('calories')}
+                      className="px-3 py-2 text-xs font-semibold"
+                      style={{
+                        background: calcMode === 'calories' ? 'var(--primary)' : 'var(--bg)',
+                        color: calcMode === 'calories' ? 'var(--surface)' : 'var(--muted)',
+                      }}
+                    >
+                      קלוריות
+                    </button>
+                    <button
+                      onClick={() => setCalcMode('protein')}
+                      className="px-3 py-2 text-xs font-semibold"
+                      style={{
+                        background: calcMode === 'protein' ? 'var(--primary)' : 'var(--bg)',
+                        color: calcMode === 'protein' ? 'var(--surface)' : 'var(--muted)',
+                      }}
+                    >
+                      חלבון
+                    </button>
+                  </div>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    className={inputClass + ' flex-1'}
+                    style={inputStyle()}
+                    placeholder={calcMode === 'calories' ? 'כמות קק״ל רצויה' : 'כמות חלבון רצויה (גרם)'}
+                    value={calcValue}
+                    onChange={(e) => setCalcValue(e.target.value)}
+                  />
+                </div>
+                <div
+                  className="rounded-xl px-3 py-2.5 text-sm font-semibold text-center"
+                  style={{ background: 'var(--primarySoft)', color: 'var(--primary)' }}
+                >
+                  {calcResult !== null
+                    ? `${calcResult} גרם מ${calcFood.name} = ${calcValue} ${calcMode === 'calories' ? 'קק״ל' : 'גרם חלבון'} (וגם ${otherResult} ${calcMode === 'calories' ? 'גרם חלבון' : 'קק״ל'})`
+                    : perVal === 0
+                    ? 'למאכל הזה אין ערך תזונתי מתאים לחישוב'
+                    : 'הזיני כמות לחישוב'}
+                </div>
+              </div>
+            )}
+          </Card>
+
+          <Card>
+            <SectionTitle icon={Plus}>מאכל חדש</SectionTitle>
+            <div className="flex flex-col gap-2">
+              <Field label="שם המאכל">
+                <input
+                  type="text"
+                  className={inputClass}
+                  style={inputStyle()}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="לדוגמה: יוגורט 3%"
+                />
+              </Field>
+              <div className="flex gap-2">
+                <Field label="קלוריות ל-100 גרם">
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    className={inputClass}
+                    style={inputStyle()}
+                    value={cal}
+                    onChange={(e) => setCal(e.target.value)}
+                    placeholder="0"
+                  />
+                </Field>
+                <Field label="חלבון ל-100 גרם">
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    className={inputClass}
+                    style={inputStyle()}
+                    value={prot}
+                    onChange={(e) => setProt(e.target.value)}
+                    placeholder="0"
+                  />
+                </Field>
+              </div>
+              <button
+                onClick={addFood}
+                className="rounded-xl py-2 text-sm font-semibold flex items-center justify-center gap-1.5"
+                style={{ background: 'var(--primary)', color: 'var(--surface)' }}
+              >
+                <Plus size={16} /> הוספה למאגר
+              </button>
+            </div>
+          </Card>
+
+          <Card>
+            <SectionTitle icon={BookOpen}>מאגר המאכלים ({foods.length})</SectionTitle>
+            {sorted.length === 0 ? (
+              <p className="text-sm" style={{ color: 'var(--muted)' }}>
+                המאגר ריק. הוסיפי מאכלים עם ערכי קלוריות וחלבון ל-100 גרם כדי שיהיה אפשר לתעד ארוחות בקלות.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {sorted.map((f) => (
+                  <div key={f.id} className="rounded-xl px-3 py-2" style={{ background: 'var(--bg)' }}>
+                    {editingId === f.id ? (
+                      <div className="flex flex-col gap-2">
+                        <input
+                          type="text"
+                          className={inputClass}
+                          style={inputStyle()}
+                          value={editDraft.name}
+                          onChange={(e) => setEditDraft((d) => ({ ...d, name: e.target.value }))}
+                        />
+                        <div className="flex gap-2">
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            className={inputClass}
+                            style={inputStyle()}
+                            value={editDraft.calories}
+                            onChange={(e) => setEditDraft((d) => ({ ...d, calories: e.target.value }))}
+                          />
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            className={inputClass}
+                            style={inputStyle()}
+                            value={editDraft.protein}
+                            onChange={(e) => setEditDraft((d) => ({ ...d, protein: e.target.value }))}
+                          />
+                        </div>
+                        <div className="flex gap-2 justify-end">
+                          <button
+                            onClick={() => setEditingId(null)}
+                            className="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1"
+                            style={{ background: 'var(--border)', color: 'var(--text)' }}
+                          >
+                            <X size={14} /> ביטול
+                          </button>
+                          <button
+                            onClick={saveEdit}
+                            className="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1"
+                            style={{ background: 'var(--primary)', color: 'var(--surface)' }}
+                          >
+                            <Check size={14} /> שמירה
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <div className="text-sm font-medium" style={{ color: 'var(--text)' }}>
+                            {f.name}
+                          </div>
+                          <div className="text-xs" style={{ color: 'var(--muted)' }}>
+                            {f.calories} קק״ל · {f.protein} גרם חלבון ל-100 גרם
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button onClick={() => startEdit(f)} aria-label="עריכה">
+                            <Pencil size={15} style={{ color: 'var(--primary)' }} />
+                          </button>
+                          <button onClick={() => removeFood(f.id)} aria-label="מחיקה">
+                            <Trash2 size={15} style={{ color: 'var(--danger)' }} />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        </div>
+      );
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /*  Profile tab                                                              */
+    /* ---------------------------------------------------------------------- */
+
+    const EMPTY_PROFILE = {
+      height: '',
+      gender: 'נקבה',
+      currentWeight: '',
+      targetWeight: '',
+      targetProtein: '',
+      targetCalories: '',
+      targetSteps: '',
+    };
+
+    function ProfileTab({ profile, setProfile }) {
+      const [draft, setDraft] = useState(profile || EMPTY_PROFILE);
+      const [saved, setSaved] = useState(false);
+      const lastAutoProtein = useRef(
+        profile?.currentWeight ? Math.round(Number(profile.currentWeight) * 2) : null
+      );
+
+      useEffect(() => {
+        if (profile) setDraft(profile);
+      }, [profile]);
+
+      function handleWeightChange(val) {
+        setDraft((d) => {
+          const next = { ...d, currentWeight: val };
+          const w = Number(val);
+          if (!isNaN(w) && w > 0) {
+            const autoProtein = Math.round(w * 2);
+            const prevAuto = lastAutoProtein.current;
+            if (d.targetProtein === '' || Number(d.targetProtein) === prevAuto) {
+              next.targetProtein = String(autoProtein);
+            }
+            lastAutoProtein.current = autoProtein;
+          }
+          return next;
+        });
+      }
+
+      function save() {
+        setProfile({ ...draft });
+        setSaved(true);
+        setTimeout(() => setSaved(false), 2000);
+      }
+
+      return (
+        <div className="flex flex-col gap-4">
+          <Card>
+            <SectionTitle icon={UserIcon}>פרטים אישיים</SectionTitle>
+            <div className="flex flex-col gap-3">
+              <div className="flex gap-2">
+                <Field label="גובה (ס״מ)">
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    className={inputClass}
+                    style={inputStyle()}
+                    value={draft.height}
+                    onChange={(e) => setDraft((d) => ({ ...d, height: e.target.value }))}
+                    placeholder="לדוגמה 165"
+                  />
+                </Field>
+                <Field label="משקל נוכחי (ק״ג)">
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="0.1"
+                    className={inputClass}
+                    style={inputStyle()}
+                    value={draft.currentWeight}
+                    onChange={(e) => handleWeightChange(e.target.value)}
+                    placeholder="לדוגמה 55"
+                  />
+                </Field>
+              </div>
+              <Field label="מגדר">
+                <select
+                  className={inputClass}
+                  style={inputStyle()}
+                  value={draft.gender}
+                  onChange={(e) => setDraft((d) => ({ ...d, gender: e.target.value }))}
+                >
+                  <option value="נקבה">נקבה</option>
+                  <option value="זכר">זכר</option>
+                  <option value="אחר">אחר</option>
+                </select>
+              </Field>
+            </div>
+          </Card>
+
+          <Card>
+            <SectionTitle icon={Target}>יעדים</SectionTitle>
+            <div className="flex flex-col gap-3">
+              <Field label="משקל יעד (ק״ג)">
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.1"
+                  className={inputClass}
+                  style={inputStyle()}
+                  value={draft.targetWeight}
+                  onChange={(e) => setDraft((d) => ({ ...d, targetWeight: e.target.value }))}
+                  placeholder="לדוגמה 60"
+                />
+              </Field>
+              <Field
+                label="יעד חלבון יומי (גרם)"
+                hint='מחושב אוטומטית כפי 2 מהמשקל הנוכחי, ואפשר לשנות בעצמך.'
+              >
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  className={inputClass}
+                  style={inputStyle()}
+                  value={draft.targetProtein}
+                  onChange={(e) => setDraft((d) => ({ ...d, targetProtein: e.target.value }))}
+                  placeholder="לדוגמה 90"
+                />
+              </Field>
+              <Field label="יעד קלורי יומי (קק״ל)">
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  className={inputClass}
+                  style={inputStyle()}
+                  value={draft.targetCalories}
+                  onChange={(e) => setDraft((d) => ({ ...d, targetCalories: e.target.value }))}
+                  placeholder="לדוגמה 1500"
+                />
+              </Field>
+              <Field label="יעד צעדים יומי">
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  max="9999"
+                  className={inputClass}
+                  style={inputStyle()}
+                  value={draft.targetSteps}
+                  onChange={(e) => setDraft((d) => ({ ...d, targetSteps: e.target.value }))}
+                  placeholder="לדוגמה 8000"
+                />
+              </Field>
+            </div>
+          </Card>
+
+          <button
+            onClick={save}
+            className="rounded-xl py-2.5 text-sm font-semibold flex items-center justify-center gap-1.5"
+            style={{ background: 'var(--primary)', color: 'var(--surface)' }}
+          >
+            <Check size={16} /> {saved ? 'נשמר ✓' : 'שמירת פרופיל'}
+          </button>
+        </div>
+      );
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /*  Bottom navigation                                                        */
+    /* ---------------------------------------------------------------------- */
+
+    function NavButton({ active, onClick, icon: IconComp, label }) {
+      return (
+        <button onClick={onClick} className="flex flex-col items-center gap-1 flex-1 py-2">
+          <IconComp size={20} style={{ color: active ? 'var(--primary)' : 'var(--muted)' }} />
+          <span
+            className="text-xs font-medium"
+            style={{ color: active ? 'var(--primary)' : 'var(--muted)' }}
+          >
+            {label}
+          </span>
+        </button>
+      );
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /*  App root                                                                 */
+    /* ---------------------------------------------------------------------- */
+
+    const TAB_TITLES = {
+      home: 'סיכום יומי',
+      log: 'יומן אכילה',
+      history: 'היסטוריה',
+      database: 'מאגר מאכלים',
+      profile: 'פרופיל ויעדים',
+    };
+
+    function NutritionApp() {
+      const [profile, setProfile] = useState(null);
+      const [foods, setFoods] = useState(DEFAULT_FOODS);
+      const [logs, setLogs] = useState({});
+      const [activeTab, setActiveTab] = useState('home');
+      const [logDate, setLogDate] = useState(todayStr());
+      const [loaded, setLoaded] = useState(false);
+      const [loadError, setLoadError] = useState(false);
+      const saveTimer = useRef(null);
+
+      useEffect(() => {
+        (async () => {
+          try {
+            const res = await storage.get(STORAGE_KEY);
+            if (res && res.value) {
+              const data = JSON.parse(res.value);
+              if (data.profile) setProfile(data.profile);
+              if (data.foods) setFoods(data.foods);
+              if (data.logs) setLogs(migrateLogs(data.logs));
+            }
+          } catch (e) {
+            console.error('Load error:', e);
+            setLoadError(true);
+          } finally {
+            setLoaded(true);
+          }
+        })();
+      }, []);
+
+      useEffect(() => {
+        if (!loaded) return;
+        if (saveTimer.current) clearTimeout(saveTimer.current);
+        saveTimer.current = setTimeout(async () => {
+          try {
+            await storage.set(STORAGE_KEY, JSON.stringify({ profile, foods, logs }));
+          } catch (e) {
+            console.error('Save error:', e);
+          }
+        }, 400);
+        return () => clearTimeout(saveTimer.current);
+      }, [profile, foods, logs, loaded]);
+
+      return (
+        <div
+          dir="rtl"
+          className="min-h-screen w-full flex flex-col items-center"
+          style={{
+            '--bg': COLORS.bg,
+            '--surface': COLORS.surface,
+            '--primary': COLORS.primary,
+            '--primarySoft': COLORS.primarySoft,
+            '--accent': COLORS.accent,
+            '--accentSoft': COLORS.accentSoft,
+            '--accent2': COLORS.accent2,
+            '--accent2Soft': COLORS.accent2Soft,
+            '--text': COLORS.text,
+            '--muted': COLORS.muted,
+            '--border': COLORS.border,
+            '--danger': COLORS.danger,
+            background: 'var(--bg)',
+            color: 'var(--text)',
+          }}
+        >
+          <div className="w-full max-w-md flex flex-col" style={{ minHeight: '100vh' }}>
+            <div className="sticky top-0 z-10 px-4 pt-5 pb-3" style={{ background: 'var(--bg)' }}>
+              <div className="text-xs font-medium" style={{ color: 'var(--muted)' }}>
+                {formatHebrewDate(todayStr())}
+              </div>
+              <h1 className="text-xl font-extrabold mt-0.5" style={{ color: 'var(--primary)' }}>
+                {TAB_TITLES[activeTab]}
+              </h1>
+              {loadError && (
+                <p className="text-xs font-medium mt-1" style={{ color: 'var(--danger)' }}>
+                  לא ניתן להתחבר לאחסון בענן. ודאו שפרטי ה-Supabase הוגדרו נכון בקובץ.
+                </p>
+              )}
+            </div>
+
+            <div className="flex-1 px-4 pb-24">
+              {activeTab === 'home' && (
+                <HomeTab profile={profile} logs={logs} goToProfile={() => setActiveTab('profile')} />
+              )}
+              {activeTab === 'log' && (
+                <LogTab logs={logs} setLogs={setLogs} foods={foods} date={logDate} setDate={setLogDate} />
+              )}
+              {activeTab === 'history' && (
+                <HistoryTab
+                  logs={logs}
+                  onEditDate={(d) => {
+                    setLogDate(d);
+                    setActiveTab('log');
+                  }}
+                />
+              )}
+              {activeTab === 'database' && <DatabaseTab foods={foods} setFoods={setFoods} />}
+              {activeTab === 'profile' && <ProfileTab profile={profile} setProfile={setProfile} />}
+            </div>
+
+            <div
+              className="fixed bottom-0 w-full max-w-md flex items-center px-1"
+              style={{ background: 'var(--surface)', borderTop: '1px solid var(--border)' }}
+            >
+              <NavButton active={activeTab === 'home'} onClick={() => setActiveTab('home')} icon={HomeIcon} label="בית" />
+              <NavButton active={activeTab === 'log'} onClick={() => setActiveTab('log')} icon={ClipboardList} label="יומן" />
+              <NavButton active={activeTab === 'history'} onClick={() => setActiveTab('history')} icon={HistoryIcon} label="היסטוריה" />
+              <NavButton active={activeTab === 'database'} onClick={() => setActiveTab('database')} icon={BookOpen} label="מאגר" />
+              <NavButton active={activeTab === 'profile'} onClick={() => setActiveTab('profile')} icon={UserIcon} label="פרופיל" />
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<NutritionApp />);
+  </script>
+</body>
+</html>
